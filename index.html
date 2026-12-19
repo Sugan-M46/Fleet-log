@@ -129,7 +129,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:10px}
 <button id="importJsonButton" data-perm="admin">Import backup (JSON)</button>
 <button id="importCsvButton" data-perm="admin">Import baseline CSV</button>
 </div>
-<input id="importJsonFile" type="file" accept="application/json,.json" hidden>
+<input id="importJsonFile" type="file" hidden>
 <input id="importCsvFile" type="file" accept=".csv,text/csv" hidden>
 <p class="small">Keep a JSON backup somewhere safe. Baseline CSV columns: unit,km,date,note. Baselines do not create service entries.</p>
 </section>
@@ -274,8 +274,8 @@ const normCode=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 async function makeRecovery(){const raw=newCodeRaw();await setAuth("recovery",await hashSecret(raw));return raw.match(/.{4}/g).join("-");}
 function showPanel(id){["setupPanel","loginPanel","codePanel","recoverPanel"].forEach(p=>$(p).hidden=p!==id);$("lockScreen").hidden=false;}
 function fillLoginUsers(){const sorted=users.slice().sort((a,b)=>a.name.localeCompare(b.name));const opt=u=>`<option value="${esc(u.name)}">${esc(u.name)}</option>`;$("loginUser").innerHTML=sorted.map(opt).join("");$("recUser").innerHTML=sorted.filter(u=>u.role==="admin").map(opt).join("");}
-async function lock(){me=null;pendingUser=null;if($("photoDialog").open)$("photoDialog").close();resetUserForm();["loginPin","recCode","recPin","recPin2","setupPin","setupPin2"].forEach(i=>$(i).value="");["loginMsg","recMsg","setupMsg"].forEach(i=>$(i).textContent="");$("historyContent").innerHTML="";revokeHist();await loadUsers();applyPerms();render();if(!users.length){showPanel("setupPanel");return;}fillLoginUsers();showPanel("loginPanel");}
-function unlockAs(u){me=u;pendingUser=null;lastAct=Date.now();$("lockScreen").hidden=true;$("codeText").textContent="";applyPerms();render();showScreen("due");}
+async function lock(){me=null;pendingUser=null;try{sessionStorage.removeItem("fleetSess");}catch(_){}if($("photoDialog").open)$("photoDialog").close();resetUserForm();["loginPin","recCode","recPin","recPin2","setupPin","setupPin2"].forEach(i=>$(i).value="");["loginMsg","recMsg","setupMsg"].forEach(i=>$(i).textContent="");$("historyContent").innerHTML="";revokeHist();await loadUsers();applyPerms();render();if(!users.length){showPanel("setupPanel");return;}fillLoginUsers();showPanel("loginPanel");}
+function unlockAs(u){me=u;pendingUser=null;lastAct=Date.now();try{sessionStorage.setItem("fleetSess",JSON.stringify({name:u.name,t:lastAct}));}catch(_){}$("lockScreen").hidden=true;$("codeText").textContent="";applyPerms();render();showScreen("due");}
 function applyPerms(){$("lockBtn").hidden=!me;document.querySelectorAll("[data-perm]").forEach(el=>{const p=el.dataset.perm;el.hidden=!(p==="admin"?isAdmin():can(p));});}
 $("setupGo").onclick=async()=>{await loadUsers();if(users.length){await lock();return;}const name=cleanName($("setupName").value),p1=$("setupPin").value,p2=$("setupPin2").value;if(!name){$("setupMsg").textContent="Type the admin name.";return;}if(!validPin(p1)){$("setupMsg").textContent="PIN must be 4 to 8 digits.";return;}if(p1!==p2){$("setupMsg").textContent="The two PINs are not the same.";return;}const u={name,role:"admin",perms:{},...(await hashSecret(p1))};await put("users",u);await loadUsers();$("codeText").textContent=await makeRecovery();pendingUser=u;showPanel("codePanel");};
 $("codeDone").onclick=()=>{if(pendingUser)unlockAs(pendingUser);else lock();};
@@ -285,7 +285,9 @@ $("forgotBtn").onclick=()=>{fillLoginUsers();$("recMsg").textContent="";showPane
 $("recBack").onclick=()=>showPanel("loginPanel");
 $("recGo").onclick=async()=>{$("recMsg").textContent="";if(await waitMsg("recMsg"))return;await loadUsers();const code=normCode($("recCode").value),p1=$("recPin").value,p2=$("recPin2").value;const admin=users.find(x=>x.name===$("recUser").value&&x.role==="admin");if(!admin){$("recMsg").textContent="Choose an admin.";return;}if(!validPin(p1)){$("recMsg").textContent="PIN must be 4 to 8 digits.";return;}if(p1!==p2){$("recMsg").textContent="The two PINs are not the same.";return;}const ok=await checkSecret(code,await getAuth("recovery"));$("recCode").value="";if(!ok){await noteFail();if(!(await waitMsg("recMsg")))$("recMsg").textContent="Wrong recovery code.";return;}await clearFails();const u={...admin,...(await hashSecret(p1))};await put("users",u);await loadUsers();$("recPin").value="";$("recPin2").value="";$("codeText").textContent=await makeRecovery();pendingUser=u;showPanel("codePanel");};
 $("lockBtn").onclick=()=>lock();
-["pointerdown","keydown","input"].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now();},{passive:true,capture:true}));
+["pointerdown","keydown","input"].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now();if(me)try{sessionStorage.setItem("fleetSess",JSON.stringify({name:me.name,t:lastAct}));}catch(_){}},{passive:true,capture:true}));
+// Pull-down refresh keeps you signed in (same tab only, until the 10-minute idle lock). Dec 18.
+async function resumeOrLock(){let s=null;try{s=JSON.parse(sessionStorage.getItem("fleetSess")||"null");}catch(_){}await lock();if(s&&typeof s.name==="string"&&Number.isFinite(s.t)&&Date.now()-s.t<IDLE_MS){const u=users.find(x=>x.name===s.name);if(u)unlockAs(u);}}
 setInterval(()=>{if(me&&Date.now()-lastAct>IDLE_MS)lock();},15000);
 function permBoxes(perms,disabled){$("uPerms").innerHTML=PERMS.map(([k,l])=>`<label><input type="checkbox" data-k="${k}" ${perms&&perms[k]?"checked":""} ${disabled?"disabled":""}>${esc(l)}</label>`).join("");}
 function resetUserForm(){editingUser=null;$("userForm").reset();$("uName").readOnly=false;$("userFormTitle").textContent="Add user";$("uSave").textContent="Add user";$("uCancel").hidden=true;$("uPinHint").hidden=true;permBoxes(DEFAULT_PERMS,false);}
@@ -318,7 +320,7 @@ $("importJsonButton").onclick=()=>{if(needAdmin())$("importJsonFile").click();};
 $("importJsonFile").onchange=async()=>{try{if($("importJsonFile").files[0])await importJSON($("importJsonFile").files[0]);}catch(e){alert("Could not import backup: "+e.message);}finally{$("importJsonFile").value="";}};
 $("importCsvFile").onchange=async()=>{try{if($("importCsvFile").files[0])await importBaseline($("importCsvFile").files[0]);}catch(e){alert("Could not import CSV: "+e.message);}finally{$("importCsvFile").value="";}};
 $("closePhoto").onclick=()=>$("photoDialog").close();$("photoDialog").addEventListener("close",()=>{const x=$("largePhoto").src;if(x&&!document.querySelector(`#historyContent img[src="${CSS.escape(x)}"]`)){URL.revokeObjectURL(x);histUrls=histUrls.filter(y=>y!==x);}});
-(async()=>{try{if(navigator.storage?.persist)await navigator.storage.persist();db=await openDB();await refresh();await lock();}catch(e){alert("Could not open local fleet storage: "+e.message);}if((location.protocol==="https:"||location.hostname==="localhost")&&"serviceWorker"in navigator){try{await navigator.serviceWorker.register("sw.js");}catch(_){}}})();
+(async()=>{try{if(navigator.storage?.persist)await navigator.storage.persist();db=await openDB();await refresh();await resumeOrLock();}catch(e){alert("Could not open local fleet storage: "+e.message);}if((location.protocol==="https:"||location.hostname==="localhost")&&"serviceWorker"in navigator){try{await navigator.serviceWorker.register("sw.js");}catch(_){}}})();
 </script>
 </body>
 </html>
