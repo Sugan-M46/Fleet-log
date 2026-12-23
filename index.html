@@ -132,6 +132,10 @@ header{display:flex;justify-content:space-between;align-items:center;gap:10px}
 <input id="importJsonFile" type="file" hidden>
 <input id="importCsvFile" type="file" accept=".csv,text/csv" hidden>
 <p class="small">Keep a JSON backup somewhere safe. Baseline CSV columns: unit,km,date,note. Baselines do not create service entries.</p>
+<h3>App update</h3>
+<p id="appVersion" class="small"></p>
+<div class="actions"><button id="updateBtn">Check for update</button></div>
+<p id="updateMsg" class="small" role="status">Updating keeps all units, services, photos and users.</p>
 </section>
 <section id="screen-users" hidden>
 <h2>Users</h2>
@@ -320,6 +324,13 @@ $("importJsonButton").onclick=()=>{if(needAdmin())$("importJsonFile").click();};
 $("importJsonFile").onchange=async()=>{try{if($("importJsonFile").files[0])await importJSON($("importJsonFile").files[0]);}catch(e){alert("Could not import backup: "+e.message);}finally{$("importJsonFile").value="";}};
 $("importCsvFile").onchange=async()=>{try{if($("importCsvFile").files[0])await importBaseline($("importCsvFile").files[0]);}catch(e){alert("Could not import CSV: "+e.message);}finally{$("importCsvFile").value="";}};
 $("closePhoto").onclick=()=>$("photoDialog").close();$("photoDialog").addEventListener("close",()=>{const x=$("largePhoto").src;if(x&&!document.querySelector(`#historyContent img[src="${CSS.escape(x)}"]`)){URL.revokeObjectURL(x);histUrls=histUrls.filter(y=>y!==x);}});
+// App update: the version is the cache name in sw.js, so a release only changes that one number.
+const swc="serviceWorker"in navigator?navigator.serviceWorker:null;
+const hadApp=!!swc?.controller;let updateReady=false;
+async function showVersion(){const v=self.caches?(await caches.keys()).filter(k=>/^fleetlog-v\d+$/.test(k)).map(k=>+k.slice(10)):[];$("appVersion").textContent=v.length?`Version ${Math.max(...v)}${updateReady?" is ready to use":""}`:"";}
+swc?.addEventListener("controllerchange",()=>{if(hadApp){updateReady=true;$("updateBtn").textContent="Update now";$("updateBtn").classList.add("primary");$("updateMsg").textContent="A new version is ready. Press Update now.";}showVersion().catch(()=>{});});
+$("updateBtn").onclick=async()=>{const say=t=>$("updateMsg").textContent=t,btn=$("updateBtn");if(updateReady){location.reload();return;}btn.disabled=true;say("Checking...");try{const reg=await swc?.getRegistration();if(!reg){say("Updates work only in the installed online version of the app.");return;}if(!(await fetch("sw.js",{cache:"no-store"})).ok)throw new Error("no server");await reg.update();const w=reg.installing||reg.waiting;if(!w){if(updateReady)location.reload();else say("You already have the newest version.");return;}say("Downloading the update...");await new Promise((ok,no)=>{const t=setTimeout(()=>no(new Error("timeout")),60000),f=()=>{if(w.state==="activated"){clearTimeout(t);ok();}else if(w.state==="redundant"){clearTimeout(t);no(new Error("install failed"));}};w.addEventListener("statechange",f);f();});location.reload();}catch(_){say("Could not update. Check the internet connection and try again. Nothing was changed.");}finally{btn.disabled=false;}};
+showVersion().catch(()=>{});
 (async()=>{try{if(navigator.storage?.persist)await navigator.storage.persist();db=await openDB();await refresh();await resumeOrLock();}catch(e){alert("Could not open local fleet storage: "+e.message);}if((location.protocol==="https:"||location.hostname==="localhost")&&"serviceWorker"in navigator){try{await navigator.serviceWorker.register("sw.js");}catch(_){}}})();
 </script>
 </body>
