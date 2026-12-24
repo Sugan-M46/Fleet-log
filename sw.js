@@ -1,4 +1,4 @@
-const C="fleetlog-v5",F=["./","index.html","manifest.json","icon-192.png","icon-512.png"];
+const C="fleetlog-v6",F=["./","index.html","manifest.json","icon-192.png","icon-512.png","pics/ford-f150.jpg","pics/ford-f250.jpg","pics/ford-f350.jpg","pics/ford-transit.jpg","pics/ford-eseries.jpg","pics/chev-silverado.jpg","pics/gmc-sierra.jpg","pics/chev-express.jpg","pics/ram-1500.jpg","pics/ram-2500.jpg","pics/ram-promaster.jpg","pics/mb-van.jpg","pics/fl-cascadia.jpg","pics/intl-durastar.jpg","pics/ws-4900.jpg","pics/kw-t680.jpg","pics/pb-579.jpg","pics/standard.svg"];
 self.addEventListener("install",e=>{e.waitUntil(caches.has(C).then(had=>caches.open(C).then(c=>c.addAll(F.map(u=>new Request(u,{cache:"reload"})))).catch(err=>(had?Promise.resolve():caches.delete(C)).then(()=>{throw err;}))));self.skipWaiting();});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("fleetlog-")&&x!==C).map(x=>caches.delete(x)))));self.clients.claim();});
 self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request)));});
